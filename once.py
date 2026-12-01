@@ -138,6 +138,12 @@ if now.hour >= 6 and state.get("alive") != today:
        "\nStrategies: " + ", ".join(list(strategy.STRATEGIES) + ["SMC PRO"]))
     state["alive"] = today
 
+if now.hour >= 21 and state.get("eod") != today:
+    for m in track.daily_report(sd, state.get("eod_ts", time.time() - 24 * 3600), time.time()):
+        tg(m)
+    state["eod"] = today
+    state["eod_ts"] = time.time()
+
 for sym in SYMBOLS:
     try:
         run_symbol(sym)
