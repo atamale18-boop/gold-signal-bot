@@ -9,6 +9,12 @@ SPREAD_EST = {
     "frxXAUUSD": 0.40, "frxEURUSD": 0.00012, "frxGBPUSD": 0.00018,
     "frxUSDJPY": 0.014, "frxEURJPY": 0.022, "frxAUDUSD": 0.00015,
 }
+SPREAD_EST.update({
+    "frxUSDCHF": 0.00015, "frxUSDCAD": 0.00018, "frxNZDUSD": 0.00018, "frxEURGBP": 0.00015,
+    "frxGBPJPY": 0.030, "frxAUDJPY": 0.022, "frxNZDJPY": 0.025, "frxEURCAD": 0.00020,
+    "frxGBPCAD": 0.00030, "frxAUDCAD": 0.00020, "frxEURAUD": 0.00025, "frxGBPAUD": 0.00030,
+    "frxEURCHF": 0.00020, "frxGBPCHF": 0.00030, "frxAUDNZD": 0.00030,
+})
 EAT = _dt.timezone(_dt.timedelta(hours=3))
 SHORT = {"EMA 10/23 cross (M5)": "EMA cross", "VWAP + EMA 10/23": "VWAP+EMA",
          "SCALP pullback": "Scalp", "SMC zones + structure": "SMC zones",
@@ -36,6 +42,8 @@ def save(d):
 def record(d, sym, name, s, now):
     if "tp3" in s:
         tps, w = [s["tp1"], s["tp2"], s["tp3"]], [0.65, 0.20, 0.15]
+    elif s.get("single"):
+        tps, w = [s["tp1"]], [1.0]
     else:
         tps, w = [s["tp1"], s["tp2"]], [0.5, 0.5]
     rm = [abs(tp - s["entry"]) / s["risk"] for tp in tps]
