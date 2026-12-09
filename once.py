@@ -29,11 +29,12 @@ def fmt_zone(name, s, live, sid):
     buy = s["dir"] == "BUY"
     tf = name.split()[-1]
     return (
-        "🎯 ZONE REJECTION SIGNAL\n\n"
+        "🎯 BIAS + ZONE SIGNAL\n\n"
         f"🔖 Signal #{sid}\n"
         f"{'🟢' if buy else '🔴'} Direction: {s['dir']}\n"
         f"📊 Pair: {b.SYMBOL} ({tf})\n\n"
-        f"🧩 Pattern: {s['pattern']} at a {'support' if buy else 'resistance'} zone\n"
+        f"🧭 Bias: {s['bias']} (higher timeframe structure)\n"
+        f"🧩 Setup: {s['setup']} + {s['pattern']}\n"
         f"💰 Entry: {f(s['entry'])}\n"
         f"🛑 Stop Loss: {f(s['sl'])} (beyond the wick)\n"
         f"🏁 Take Profit: {f(s['tp1'])} (1:1)\n\n"

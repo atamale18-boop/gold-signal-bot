@@ -8,6 +8,12 @@ SPREAD = {
     "frxEURJPY": 0.022,
     "frxAUDUSD": 0.00015,
 }
+SPREAD.update({
+    "frxUSDCHF": 0.00015, "frxUSDCAD": 0.00018, "frxNZDUSD": 0.00018, "frxEURGBP": 0.00015,
+    "frxAUDJPY": 0.022, "frxEURAUD": 0.00025, "frxEURCHF": 0.00020, "frxGBPCHF": 0.00030,
+    "frxAUDNZD": 0.00030, "frxEURCAD": 0.00020, "frxGBPCAD": 0.00030, "frxAUDCAD": 0.00020,
+    "frxGBPAUD": 0.00030, "frxGBPJPY": 0.030, "frxNZDJPY": 0.025,
+})
 SESS = [("Asia 00-07", 0, 7), ("London 07-12", 7, 12), ("Overlap 12-16", 12, 16),
         ("NewYork 16-21", 16, 21), ("Late 21-24", 21, 24)]
 MULTS = (0.5, 1.0, 1.5, 2.0)

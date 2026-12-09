@@ -1,0 +1,1 @@
+Backtest: 120 days | 20 markets | cost 0.05R per trade

@@ -5,9 +5,12 @@ from websocket import create_connection
 import deriv_signal_bot as b
 import strategy
 import pro
+import zone
 
 SYMBOLS = ["frxXAUUSD", "frxEURUSD", "frxGBPUSD", "frxUSDJPY",
            "frxEURJPY", "frxAUDUSD", "R_75", "R_100"]
+ZONE_ONLY = '--zone' in sys.argv
+sys.argv = [x for x in sys.argv if x != '--zone']
 DAYS = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 if len(sys.argv) > 2:
     SYMBOLS = sys.argv[2:]
@@ -55,7 +58,8 @@ def fetch(sym, gran, n):
 
 def load(sym):
     need = {300: DAYS * 288 + WARM, 900: DAYS * 96 + WARM,
-            1800: DAYS * 48 + WARM, 3600: DAYS * 24 + WARM}
+            1800: DAYS * 48 + WARM, 3600: DAYS * 24 + WARM,
+            14400: DAYS * 6 + WARM, 86400: DAYS + WARM}
     stamp = time.strftime("%Y%m%d")
     data = {}
     for g, n in need.items():
@@ -99,13 +103,14 @@ def simulate(sym, name, m5, i, s, t):
 
 def replay(sym, data):
     m5 = data[300]
-    ctimes = {g: [x["epoch"] + g for x in data[g]] for g in (900, 1800, 3600)}
-    strats = list(strategy.STRATEGIES.items()) + [("SMC PRO", pro.analyse)]
+    ctimes = {g: [x["epoch"] + g for x in data[g]] for g in (900, 1800, 3600, 14400, 86400)}
+    zl = list(zone.STRATEGIES.items())
+    strats = zl if ZONE_ONLY else list(strategy.STRATEGIES.items()) + [("SMC PRO", pro.analyse)] + zl
     last, pro_day, trades = {}, {}, []
     for i in range(WARM, len(m5) - 1):
         t = m5[i]["epoch"] + 300
         views, ok = {300: m5[i - WARM + 1:i + 1]}, True
-        for g in (900, 1800, 3600):
+        for g in (900, 1800, 3600, 14400, 86400):
             k = bisect.bisect_right(ctimes[g], t)
             if k < 60:
                 ok = False; break
@@ -201,4 +206,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
+
 
