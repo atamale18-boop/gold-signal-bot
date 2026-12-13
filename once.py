@@ -29,12 +29,12 @@ def fmt_zone(name, s, live, sid):
     buy = s["dir"] == "BUY"
     tf = name.split()[-1]
     return (
-        "🎯 BIAS + ZONE SIGNAL\n\n"
+        "🎯 SWEEP + CONFIRMATION SIGNAL\n\n"
         f"🔖 Signal #{sid}\n"
         f"{'🟢' if buy else '🔴'} Direction: {s['dir']}\n"
         f"📊 Pair: {b.SYMBOL} ({tf})\n\n"
-        f"🧭 Bias: {s['bias']} (higher timeframe structure)\n"
-        f"🧩 Setup: {s['setup']} + {s['pattern']}\n"
+        f"🧭 Area of benefit: {s['aob']}\n"
+        f"🧩 Setup: liquidity sweep + {s['pattern']}\n"
         f"💰 Entry: {f(s['entry'])}\n"
         f"🛑 Stop Loss: {f(s['sl'])} (beyond the wick)\n"
         f"🏁 Take Profit: {f(s['tp1'])} (1:1)\n\n"
@@ -113,7 +113,7 @@ if now.hour >= 21 and state.get("eod") != today:
     state["eod"] = today
     state["eod_ts"] = time.time()
 
-if now.minute < 20:
+if False:  # paused
     for sym in SYMBOLS:
         try:
             run_symbol(sym)
