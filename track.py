@@ -19,7 +19,8 @@ EAT = _dt.timezone(_dt.timedelta(hours=3))
 SHORT = {"EMA 10/23 cross (M5)": "EMA cross", "VWAP + EMA 10/23": "VWAP+EMA",
          "SCALP pullback": "Scalp", "SMC zones + structure": "SMC zones",
          "SMC PRO": "SMC PRO"}
-ICON = {"TP": "🏆", "BE": "⚖️", "SL": "🛑", "EXPIRED": "⏱", "open": "⏳"}
+ICON = {"TP": "🏆", "BE": "⚖️", "SL": "🛑", "EXPIRED": "⏱", "open": "⏳", "pending": "📌", "cancelled": "🚫"}
+MAX_PENDING_AGE = 12 * 3600
 
 
 def load():
@@ -35,7 +36,7 @@ def load():
 def save(d):
     cutoff = time.time() - 90 * 86400
     d["signals"] = [s for s in d["signals"]
-                    if s["status"] == "open" or s.get("closed_t", s["t"]) > cutoff]
+                    if s["status"] in ("open", "pending") or s.get("closed_t", s["t"]) > cutoff]
     json.dump(d, open(F, "w"))
 
 
@@ -95,7 +96,7 @@ def update(sig, candles, now):
         if 1 in newly and touched:
             _close(sig, "BE", now)
             return newly
-        if sig["n"] >= HORIZON:
+        if sig["n"] >= sig.get("horizon", HORIZON):
             sig["r"] += sig["rem"] * dirn * (c["close"] - entry) / sig["risk"]
             _close(sig, "EXPIRED", now)
             return newly
@@ -143,7 +144,7 @@ def _line(label, rows):
 
 def scoreboard(d, now):
     closed = [s for s in d["signals"] if s["status"] == "closed"]
-    open_n = sum(1 for s in d["signals"] if s["status"] == "open")
+    open_n = sum(1 for s in d["signals"] if s["status"] in ("open", "pending"))
     week = [s for s in closed if s["closed_t"] >= now - 7 * 86400]
     lines = ["📊 SCOREBOARD (net of estimated spread)",
              _line("Last 7 days", week), _line("All time", closed), ""]
@@ -165,15 +166,100 @@ def _hhmm(t):
     return _dt.datetime.fromtimestamp(t, EAT).strftime("%H:%M")
 
 
+def _p(x):
+    return f"{x:.2f}" if x >= 1000 else f"{x:.3f}" if x >= 20 else f"{x:.5f}"
+
+
+def record_order(d, sym, name, s, now):
+    """A pending stop order: it only becomes a trade if price reaches the entry."""
+    record(d, sym, name, s, now)
+    sig = d["signals"][-1]
+    g = s["g"]
+    sig.update(status="pending", pending=True, g=g, close_t=s["close_t"],
+               valid_until=s["close_t"] + s["valid_bars"] * g,
+               horizon=96 * g // 3600, aob=s.get("aob", ""))
+
+
+def _cancel(sig, reason, now):
+    sig["status"] = "cancelled"
+    sig["reason"] = reason
+    sig["closed_t"] = now
+
+
+def _pending_step(sig, candles, now):
+    ev = []
+    dirn = 1 if sig["dir"] == "BUY" else -1
+    for c in candles:
+        if c["epoch"] <= sig["done_epoch"]:
+            continue
+        if c["epoch"] >= sig["valid_until"]:
+            _cancel(sig, "it did not trigger within its validity window", now)
+            ev.append("cancelled")
+            return ev
+        sig["done_epoch"] = c["epoch"]
+        sig["last_close"] = c["close"]
+        reached = c["high"] >= sig["entry"] if dirn == 1 else c["low"] <= sig["entry"]
+        stopped = c["low"] <= sig["sl"] if dirn == 1 else c["high"] >= sig["sl"]
+        if stopped and not reached:
+            _cancel(sig, "price went through the stop level before the order triggered", now)
+            ev.append("cancelled")
+            return ev
+        if reached:
+            sig["status"] = "open"
+            sig["trig_t"] = now
+            ev.append("triggered")
+            if stopped:                                   # both in one candle: assume the stop
+                sig["r"] -= sig["rem"]
+                _close(sig, "SL", now)
+            elif (dirn == 1 and c["high"] >= sig["tps"][0]) or (dirn == -1 and c["low"] <= sig["tps"][0]):
+                sig["hit"][0] = True
+                sig["r"] += sig["w"][0] * sig["rm"][0]
+                _close(sig, "TP", now)
+            return ev
+    if sig["status"] == "pending" and now - sig["t"] > MAX_PENDING_AGE:
+        _cancel(sig, "the market closed before it triggered", now)
+        ev.append("cancelled")
+    return ev
+
+
+def step(sig, candles, now):
+    """Advance a pending or open signal. Returns (targets hit, events)."""
+    events, newly = [], []
+    if sig["status"] == "pending":
+        events = _pending_step(sig, candles, now)
+    if sig["status"] == "open":
+        newly = update(sig, candles, now)
+    return newly, events
+
+
+def message_events(sig, newly, events):
+    head = f"#{sig['id']} {sig['sym']} {sig['dir']} STOP ({sig['name']})"
+    parts = []
+    if "triggered" in events:
+        parts.append(f"✅ {head}\nOrder triggered at {_p(sig['entry'])}. You are in the trade.\n"
+                     f"Stop {_p(sig['sl'])} | Target {_p(sig['tps'][0])}")
+    if sig["status"] == "cancelled":
+        parts.append(f"🚫 {head}\nOrder cancelled: {sig['reason']}.\nNo trade was taken. Remove the pending order if it is still on your platform.")
+    if sig["status"] == "closed":
+        if sig["outcome"] == "TP":
+            parts.append(f"🏆 {head}\nTarget hit (1:1).\nGross {sig['r']:+.2f}R | after est. spread {net_r(sig):+.2f}R")
+        else:
+            parts.append(message(sig, newly))
+    return "\n\n".join(parts)
+
+
 def _state(s):
-    return s["outcome"] if s["status"] == "closed" else "open"
+    if s["status"] == "closed":
+        return s["outcome"]
+    return s["status"] if s["status"] in ("pending", "cancelled") else "open"
 
 
 def _counts(rows):
     c = {}
     for s in rows:
         c[_state(s)] = c.get(_state(s), 0) + 1
-    return " ".join(f"{ICON[k]}{c[k]}" for k in ("TP", "BE", "SL", "EXPIRED", "open") if k in c) or "-"
+    order = ("TP", "BE", "SL", "EXPIRED", "open", "pending", "cancelled")
+    return " ".join(f"{ICON[k]}{c[k]}" for k in order if k in c) or "-"
 
 
 def _closed_net(rows):
@@ -184,44 +270,53 @@ def _row(s):
     base = f"#{s['id']} {_pair(s['sym'])} {s['dir']} · {SHORT.get(s['name'], s['name'][:12])} · {_hhmm(s['t'])}"
     if s["status"] == "closed":
         return f"{base} → {ICON[s['outcome']]} {net_r(s):+.2f}R"
-    return f"{base} → ⏳ open ({s['r']:+.2f}R banked)"
+    if s["status"] == "cancelled":
+        return f"{base} → 🚫 never entered"
+    if s["status"] == "pending":
+        return f"{base} → 📌 waiting for entry"
+    return f"{base} → ⏳ in the trade ({s['r']:+.2f}R banked)"
 
 
 def daily_report(d, since, now):
     sent = [s for s in d["signals"] if s["t"] > since]
     carry = [s for s in d["signals"] if s["t"] <= since
-             and s["status"] == "closed" and s.get("closed_t", 0) > since]
+             and s["status"] in ("closed", "cancelled") and s.get("closed_t", 0) > since]
     day = _dt.datetime.fromtimestamp(now, EAT).strftime("%a %d %b")
     closed = [s for s in sent if s["status"] == "closed"]
+    entered = [s for s in sent if s["status"] in ("open", "closed")]
+    cancelled = [s for s in sent if s["status"] == "cancelled"]
+    waiting = [s for s in sent if s["status"] == "pending"]
     lines = [f"🌙 END-OF-DAY REPORT, {day} (Kampala time)",
-             f"Signals sent: {len(sent)} | Closed: {len(closed)} | Still open: {len(sent) - len(closed)}"]
+             f"Orders placed: {len(sent)} | Entered: {len(entered)} | Never entered: {len(cancelled)} | Waiting: {len(waiting)}",
+             f"Trades closed: {len(closed)} | Still in the trade: {len(entered) - len(closed)}"]
     if closed:
-        lines.append(_line("Day result (net of est. spread)", closed))
+        lines.append(_line("Result of closed trades (net of est. spread)", closed))
     if not sent:
-        lines.append("\nNo signals were sent in this period.")
+        lines.append("\nNo orders were placed in this period.")
     else:
-        lines.append("🏆 targets hit  ⚖️ breakeven  🛑 stop loss  ⏱ expired  ⏳ open")
+        lines.append("🏆 target hit  🛑 stop loss  ⏱ expired  ⏳ in the trade  📌 waiting  🚫 never entered")
         by_strat = {}
         for s in sent:
             by_strat.setdefault(s["name"], []).append(s)
         for n, g in sorted(by_strat.items(), key=lambda kv: -len(kv[1])):
-            lines.append(f"\n🧠 {SHORT.get(n, n)}: {len(g)} signals | {_counts(g)} | closed net {_closed_net(g):+.1f}R")
+            lines.append(f"\n🧠 {SHORT.get(n, n)}: {len(g)} orders | {_counts(g)} | closed net {_closed_net(g):+.1f}R")
             groups = {}
             for s in g:
                 groups.setdefault((s["sym"], s["dir"]), []).append(s)
             for (sym, dr), gg in sorted(groups.items(), key=lambda kv: -len(kv[1])):
                 lines.append(f"   • {_pair(sym)} {dr}: {len(gg)} → {_counts(gg)} | {_closed_net(gg):+.1f}R")
-        lines.append("\nAll signals:")
+        lines.append("\nAll orders:")
         lines += [_row(s) for s in sent]
     if carry:
-        lines.append("\nEarlier signals that finished in this period:")
+        lines.append("\nEarlier orders that finished in this period:")
         lines += [_row(s) for s in carry]
-    lines.append("\nR = multiples of each trade's risk. Open signals are reported when they finish.")
+    lines.append("\nR = multiples of each trade's risk. Open trades are reported when they finish.")
     text = "\n".join(lines)
     msgs, cur = [], ""
     for ln in text.split("\n"):
         if len(cur) + len(ln) + 1 > 3500:
-            msgs.append(cur); cur = ""
+            msgs.append(cur)
+            cur = ""
         cur += ln + "\n"
     if cur.strip():
         msgs.append(cur)
